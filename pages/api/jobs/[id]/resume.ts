@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import {
   connectDb,
@@ -14,6 +13,7 @@ import {
   saveNewResumeVersion,
   selectResumeVersion,
 } from '@/lib/resumeVersions';
+import { downloadStoredFile } from '@/lib/storage';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   await connectDb();
@@ -53,11 +53,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return;
     }
 
-    if (
-      target.version === 0 &&
-      !toBuffer(target.pdf_data) &&
-      (!target.pdf_path || !fs.existsSync(target.pdf_path))
-    ) {
+    if (target.version === 0 && !target.pdf_path && !toBuffer(target.pdf_data)) {
       const compiledV0 = await ensureBaselineVersion(jobId, true);
       if (compiledV0) target = compiledV0;
     }
@@ -73,10 +69,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return;
     }
 
-    let pdfBytes = toBuffer(target.pdf_data);
-    if (!pdfBytes && target.pdf_path && fs.existsSync(target.pdf_path)) {
-      pdfBytes = fs.readFileSync(target.pdf_path);
-    }
+    const pdfBytes =
+      (target.pdf_path ? await downloadStoredFile(target.pdf_path) : null) ||
+      toBuffer(target.pdf_data);
 
     if (!pdfBytes) {
       res.status(404).json({ error: 'Compiled PDF not found for this version.' });

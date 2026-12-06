@@ -9,6 +9,12 @@ services:
         value: production
       - key: MONGODB_URI
         sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: job-hunt-files
       - key: MCP_AUTH_TOKEN
         generateValue: true
       - key: CRON_SECRET

@@ -1,7 +1,7 @@
-import fs from 'node:fs';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { connectDb, ResumeModel, type ResumeRow } from '@/lib/db';
 import { extractTextFromLatex } from '@/lib/resumeMetrics';
+import { deleteStoredFile, uploadStoredFile } from '@/lib/storage';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   await connectDb();
@@ -23,22 +23,26 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const trimmedTex = tex_content.trim();
     const extracted = extractTextFromLatex(trimmedTex) || trimmedTex;
     const texBuffer = Buffer.from(trimmedTex, 'utf8');
+    const safeName = existing.filename.replace(/[^a-zA-Z0-9._-]+/g, '_');
+    const objectKey = existing.stored_path?.startsWith('sb://')
+      ? existing.stored_path.slice('sb://'.length)
+      : `resumes/${existing.id}_${safeName}`;
+    const storedPath = await uploadStoredFile(objectKey, texBuffer, existing.mime_type || 'text/plain');
 
     const updated = await ResumeModel.findOneAndUpdate(
       { id },
-      { $set: { tex_content: trimmedTex, extracted_text: extracted, file_data: texBuffer } },
+      {
+        $set: {
+          tex_content: trimmedTex,
+          extracted_text: extracted,
+          stored_path: storedPath,
+          file_data: null,
+        },
+      },
       { returnDocument: 'after', lean: true }
     )
       .select('-file_data')
       .lean<ResumeRow>();
-
-    if (existing.stored_path && fs.existsSync(existing.stored_path)) {
-      try {
-        fs.writeFileSync(existing.stored_path, trimmedTex, 'utf8');
-      } catch {
-        // ignore disk write errors if file is locked
-      }
-    }
 
     res.status(200).json(updated);
     return;
@@ -51,8 +55,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const existing = await ResumeModel.findOne({ id }).lean<ResumeRow>();
   if (existing) {
-    if (existing.stored_path && fs.existsSync(existing.stored_path)) {
-      fs.unlinkSync(existing.stored_path);
+    if (existing.stored_path) {
+      await deleteStoredFile(existing.stored_path);
     }
     await ResumeModel.deleteOne({ id });
     if (existing.is_active) {

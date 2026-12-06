@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import mongoose from 'mongoose';
+import { createClient } from '@supabase/supabase-js';
 
 const SQLITE_PATH = path.resolve(process.cwd(), 'data', 'job_hunt.sqlite');
 
@@ -18,6 +19,40 @@ function readFileBufferOrNull(filePath) {
   return null;
 }
 
+async function createSupabaseUploader() {
+  const url = (process.env.SUPABASE_URL || '').trim();
+  const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const bucket = (process.env.SUPABASE_STORAGE_BUCKET || 'job-hunt-files').trim() || 'job-hunt-files';
+
+  if (!url || !key) {
+    return null;
+  }
+
+  const supabase = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { error } = await supabase.storage.getBucket(bucket);
+  if (error) {
+    const { error: createErr } = await supabase.storage.createBucket(bucket, { public: false });
+    if (createErr && !createErr.message.toLowerCase().includes('already exists')) {
+      throw new Error(`Failed to create Supabase bucket "${bucket}": ${createErr.message}`);
+    }
+  }
+
+  return async (objectKey, buffer, contentType) => {
+    const cleanKey = objectKey.replace(/^\/+/, '');
+    const { error: upErr } = await supabase.storage.from(bucket).upload(cleanKey, buffer, {
+      contentType,
+      upsert: true,
+    });
+    if (upErr) {
+      throw new Error(`Supabase upload failed for ${cleanKey}: ${upErr.message}`);
+    }
+    return `sb://${cleanKey}`;
+  };
+}
+
 async function main() {
   const uri = (process.env.MONGODB_URI || '').trim();
   if (!uri) {
@@ -30,6 +65,15 @@ async function main() {
   if (!fs.existsSync(SQLITE_PATH)) {
     console.error(`ERROR: Local SQLite file not found at ${SQLITE_PATH}`);
     process.exit(1);
+  }
+
+  const uploadToSupabase = await createSupabaseUploader();
+  if (uploadToSupabase) {
+    console.log('Supabase Storage enabled: uploading binary files to Supabase bucket...');
+  } else {
+    console.log(
+      'WARN: SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not set. Storing binary buffers in MongoDB.'
+    );
   }
 
   const sqlite = new DatabaseSync(SQLITE_PATH);
@@ -71,17 +115,30 @@ async function main() {
     const resumes = sqlite.prepare('SELECT * FROM resumes ORDER BY id ASC').all();
     for (const r of resumes) {
       const fileData = readFileBufferOrNull(r.stored_path);
+      let storedPath = r.stored_path || '';
+      let mongoFileData = fileData;
+
+      if (uploadToSupabase && fileData) {
+        const safeName = r.filename.replace(/[^a-zA-Z0-9._-]+/g, '_');
+        storedPath = await uploadToSupabase(
+          `resumes/${r.id}_${safeName}`,
+          fileData,
+          r.mime_type || 'application/octet-stream'
+        );
+        mongoFileData = null;
+      }
+
       await db.collection('resumes').updateOne(
         { id: r.id },
         {
           $set: {
             id: r.id,
             filename: r.filename,
-            stored_path: r.stored_path || '',
+            stored_path: storedPath,
             mime_type: r.mime_type,
             extracted_text: r.extracted_text,
             tex_content: r.tex_content || '',
-            ...(fileData ? { file_data: fileData } : {}),
+            file_data: mongoFileData,
             is_active: r.is_active,
             created_at: r.created_at,
           },
@@ -95,6 +152,18 @@ async function main() {
     const jobResumes = sqlite.prepare('SELECT * FROM job_resumes ORDER BY id ASC').all();
     for (const jr of jobResumes) {
       const pdfData = readFileBufferOrNull(jr.pdf_path);
+      let pdfPath = jr.pdf_path || '';
+      let mongoPdfData = pdfData;
+
+      if (uploadToSupabase && pdfData) {
+        pdfPath = await uploadToSupabase(
+          `tailored/job_${jr.job_id}_v${jr.version}.pdf`,
+          pdfData,
+          'application/pdf'
+        );
+        mongoPdfData = null;
+      }
+
       await db.collection('jobresumes').updateOne(
         { job_id: jr.job_id },
         {
@@ -103,8 +172,8 @@ async function main() {
             job_id: jr.job_id,
             base_resume_id: jr.base_resume_id,
             tex_content: jr.tex_content,
-            pdf_path: jr.pdf_path || '',
-            ...(pdfData ? { pdf_data: pdfData } : {}),
+            pdf_path: pdfPath,
+            pdf_data: mongoPdfData,
             page_count: jr.page_count,
             change_summary: jr.change_summary,
             updated_by: jr.updated_by,
@@ -122,6 +191,18 @@ async function main() {
     const versions = sqlite.prepare('SELECT * FROM job_resume_versions ORDER BY id ASC').all();
     for (const v of versions) {
       const pdfData = readFileBufferOrNull(v.pdf_path);
+      let pdfPath = v.pdf_path || '';
+      let mongoPdfData = pdfData;
+
+      if (uploadToSupabase && pdfData) {
+        pdfPath = await uploadToSupabase(
+          `tailored/job_${v.job_id}_v${v.version}.pdf`,
+          pdfData,
+          'application/pdf'
+        );
+        mongoPdfData = null;
+      }
+
       await db.collection('jobresumeversions').updateOne(
         { job_id: v.job_id, version: v.version },
         {
@@ -131,8 +212,8 @@ async function main() {
             base_resume_id: v.base_resume_id,
             version: v.version,
             tex_content: v.tex_content,
-            pdf_path: v.pdf_path || '',
-            ...(pdfData ? { pdf_data: pdfData } : {}),
+            pdf_path: pdfPath,
+            pdf_data: mongoPdfData,
             page_count: v.page_count,
             visible_chars: v.visible_chars,
             bullet_count: v.bullet_count,
@@ -279,7 +360,7 @@ async function main() {
       );
     }
 
-    console.log('MongoDB migration complete!');
+    console.log('Migration complete!');
   } finally {
     sqlite.close();
     await mongoose.disconnect();

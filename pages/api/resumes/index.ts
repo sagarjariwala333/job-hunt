@@ -10,6 +10,7 @@ import {
   type ResumeRow,
 } from '@/lib/db';
 import { extractResumeData } from '@/lib/resumeParser';
+import { uploadStoredFile } from '@/lib/storage';
 
 export const config = {
   api: {
@@ -58,16 +59,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
 
         const fileBuffer = fs.readFileSync(uploaded.filepath);
+        const safeName = originalName.replace(/[^a-zA-Z0-9._-]+/g, '_');
+        const storedPath = await uploadStoredFile(
+          `resumes/${Date.now()}_${safeName}`,
+          fileBuffer,
+          mimeType
+        );
+
         await ResumeModel.updateMany({}, { $set: { is_active: 0 } });
         const id = await getNextSeq('resumes');
         const createdDoc = await ResumeModel.create({
           id,
           filename: originalName,
-          stored_path: '',
+          stored_path: storedPath,
           mime_type: mimeType,
           extracted_text: parsed.text,
           tex_content: parsed.texContent,
-          file_data: fileBuffer,
+          file_data: null,
           is_active: 1,
           created_at: nowUtcStr(),
         });

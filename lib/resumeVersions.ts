@@ -14,6 +14,7 @@ import {
   type DeltaAnalysis,
   type LatexPatch,
 } from './resumeMetrics';
+import { uploadStoredFile } from './storage';
 
 async function syncSelectedToJobResumes(row: JobResumeVersionRow): Promise<void> {
   await connectDb();
@@ -28,7 +29,7 @@ async function syncSelectedToJobResumes(row: JobResumeVersionRow): Promise<void>
           base_resume_id: row.base_resume_id,
           tex_content: row.tex_content,
           pdf_path: row.pdf_path,
-          pdf_data: row.pdf_data ?? null,
+          pdf_data: null,
           page_count: row.page_count,
           change_summary: row.change_summary,
           updated_by: row.created_by,
@@ -45,7 +46,7 @@ async function syncSelectedToJobResumes(row: JobResumeVersionRow): Promise<void>
       base_resume_id: row.base_resume_id,
       tex_content: row.tex_content,
       pdf_path: row.pdf_path,
-      pdf_data: row.pdf_data ?? null,
+      pdf_data: null,
       page_count: row.page_count,
       change_summary: row.change_summary,
       updated_by: row.created_by,
@@ -70,14 +71,19 @@ export async function ensureBaselineVersion(
   }).lean<JobResumeVersionRow>();
 
   if (existingV0) {
-    if (compileIfMissing && !existingV0.pdf_data) {
+    if (compileIfMissing && !existingV0.pdf_path && !existingV0.pdf_data) {
       try {
         const { pdfBuffer, pageCount } = await compileLatexBuffer(existingV0.tex_content);
+        const pdfPath = await uploadStoredFile(
+          `tailored/job_${jobId}_v0.pdf`,
+          pdfBuffer,
+          'application/pdf'
+        );
         await JobResumeVersionModel.updateOne(
           { id: existingV0.id },
-          { $set: { pdf_data: pdfBuffer, page_count: pageCount } }
+          { $set: { pdf_path: pdfPath, pdf_data: null, page_count: pageCount } }
         );
-        existingV0.pdf_data = pdfBuffer;
+        existingV0.pdf_path = pdfPath;
         existingV0.page_count = pageCount;
       } catch {
         // Ignore if compilation fails for v0
@@ -92,16 +98,20 @@ export async function ensureBaselineVersion(
   }
 
   const metrics = computeLatexMetrics(activeResume.tex_content);
-  let pdfData: Buffer | null = null;
+  let pdfPath = '';
   let pageCount = 1;
 
   if (compileIfMissing) {
     try {
       const compiled = await compileLatexBuffer(activeResume.tex_content);
-      pdfData = compiled.pdfBuffer;
+      pdfPath = await uploadStoredFile(
+        `tailored/job_${jobId}_v0.pdf`,
+        compiled.pdfBuffer,
+        'application/pdf'
+      );
       pageCount = compiled.pageCount;
     } catch {
-      pdfData = null;
+      pdfPath = '';
     }
   }
 
@@ -113,8 +123,8 @@ export async function ensureBaselineVersion(
     base_resume_id: activeResume.id,
     version: 0,
     tex_content: activeResume.tex_content,
-    pdf_path: '',
-    pdf_data: pdfData,
+    pdf_path: pdfPath,
+    pdf_data: null,
     page_count: pageCount,
     visible_chars: metrics.visibleChars,
     bullet_count: metrics.bulletCount,
@@ -127,7 +137,7 @@ export async function ensureBaselineVersion(
   });
 
   const created = createdDoc.toObject() as JobResumeVersionRow;
-  if (!hasAnyVersion && created.pdf_data) {
+  if (!hasAnyVersion && created.pdf_path) {
     await syncSelectedToJobResumes(created);
   }
 
@@ -200,6 +210,12 @@ export async function saveNewResumeVersion(params: {
     };
   }
 
+  const pdfPath = await uploadStoredFile(
+    `tailored/job_${params.jobId}_v${nextVersion}.pdf`,
+    pdfBuffer,
+    'application/pdf'
+  );
+
   const metrics = computeLatexMetrics(params.texContent);
   const delta = v0
     ? analyzeDeltaAgainstBaseline(v0.tex_content, params.texContent, Boolean(params.allowMajorEdits))
@@ -222,8 +238,8 @@ export async function saveNewResumeVersion(params: {
     base_resume_id: activeResume?.id ?? v0?.base_resume_id ?? null,
     version: nextVersion,
     tex_content: params.texContent.trim(),
-    pdf_path: '',
-    pdf_data: pdfBuffer,
+    pdf_path: pdfPath,
+    pdf_data: null,
     page_count: pageCount,
     visible_chars: metrics.visibleChars,
     bullet_count: metrics.bulletCount,

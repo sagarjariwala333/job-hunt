@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import nodemailer from 'nodemailer';
 import PDFDocument from 'pdfkit';
 import {
@@ -19,6 +17,7 @@ import {
   type JobRow,
   type ResumeRow,
 } from './db';
+import { downloadStoredFile } from './storage';
 
 export interface SmtpConfig {
   host: string;
@@ -97,7 +96,7 @@ export async function sendQueuedEmail(emailId: number): Promise<EmailQueueRow> {
   }
 
   const cfg = await getSmtpConfig();
-  const attachments: Array<{ filename: string; path?: string; content?: Buffer }> = [];
+  const attachments: Array<{ filename: string; content: Buffer }> = [];
 
   if (email.attach_resume) {
     let attachedTailored = false;
@@ -108,17 +107,13 @@ export async function sendQueuedEmail(emailId: number): Promise<EmailQueueRow> {
         .lean<Pick<JobRow, 'company'>>();
       const companySlug = (job?.company || 'Job').replace(/[^a-zA-Z0-9_-]+/g, '_');
 
-      const pdfBuf = toBuffer(tailored?.pdf_data);
+      const pdfBuf =
+        (tailored?.pdf_path ? await downloadStoredFile(tailored.pdf_path) : null) ||
+        toBuffer(tailored?.pdf_data);
       if (pdfBuf) {
         attachments.push({
           filename: `Resume_${companySlug}.pdf`,
           content: pdfBuf,
-        });
-        attachedTailored = true;
-      } else if (tailored && tailored.pdf_path && fs.existsSync(tailored.pdf_path)) {
-        attachments.push({
-          filename: `Resume_${companySlug}.pdf`,
-          path: path.resolve(tailored.pdf_path),
         });
         attachedTailored = true;
       }
@@ -129,16 +124,13 @@ export async function sendQueuedEmail(emailId: number): Promise<EmailQueueRow> {
         ? await ResumeModel.findOne({ id: email.resume_id }).lean<ResumeRow>()
         : await getActiveResume();
 
-      const fileBuf = toBuffer(resume?.file_data);
+      const fileBuf =
+        (resume?.stored_path ? await downloadStoredFile(resume.stored_path) : null) ||
+        toBuffer(resume?.file_data);
       if (resume && fileBuf) {
         attachments.push({
           filename: resume.filename,
           content: fileBuf,
-        });
-      } else if (resume && resume.stored_path && fs.existsSync(resume.stored_path)) {
-        attachments.push({
-          filename: resume.filename,
-          path: path.resolve(resume.stored_path),
         });
       }
     }
