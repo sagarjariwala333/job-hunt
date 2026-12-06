@@ -8,6 +8,7 @@ import {
   Columns2,
   Copy,
   Download,
+  ExternalLink,
   FileCode2,
   FileText,
   GitCompare,
@@ -225,6 +226,17 @@ export default function TailoredResumePage() {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save cover letter');
     } finally {
       setSavingCl(false);
+    }
+  };
+
+  const handleMarkJobDone = async () => {
+    if (!job) return;
+    try {
+      await api.updateJob(job.id, { status: 'applied' });
+      showToast('Marked as Applied (Done)!');
+      await loadJob(job.id, activeVer);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to mark as done');
     }
   };
 
@@ -875,6 +887,36 @@ export default function TailoredResumePage() {
               <Button variant="secondary" onClick={() => openQueueModal(activeVer)}>
                 <Mail className="w-4 h-4" />
                 Queue Email (v{activeVer} + Cover Letter)
+              </Button>
+              {job && currentVersionObj && (
+                <a
+                  href={`/api/jobs/${job.id}/resume?version=${activeVer}`}
+                  className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg border border-border bg-white text-sm font-medium text-foreground hover:bg-secondary"
+                >
+                  <Download className="w-4 h-4 text-primary" />
+                  Download Resume (v{activeVer})
+                </a>
+              )}
+              <a
+                href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+                  job?.hr_email || ''
+                )}&su=${encodeURIComponent(clSubject)}&body=${encodeURIComponent(clContent)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg border border-primary/40 bg-secondary text-sm font-medium text-primary hover:bg-accent"
+              >
+                <ExternalLink className="w-4 h-4" />
+                Open in Gmail
+              </a>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleMarkJobDone}
+                disabled={job?.status === 'applied'}
+                className="border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                {job?.status === 'applied' ? 'Applied (Done)' : 'Done'}
               </Button>
             </div>
           </Card>
