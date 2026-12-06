@@ -9,6 +9,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     texlive-latex-recommended \
     texlive-latex-extra \
     texlive-fonts-recommended \
+    texlive-fonts-extra \
+    texlive-lang-english \
     ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
