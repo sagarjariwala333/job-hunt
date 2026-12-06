@@ -48,6 +48,33 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return;
   }
 
+  if (req.method === 'PATCH') {
+    const existing = await ResumeModel.findOne({ id }).lean<ResumeRow>();
+    if (!existing) {
+      res.status(404).json({ error: 'Resume not found' });
+      return;
+    }
+
+    const updates: Record<string, unknown> = {};
+    if (req.body?.include_in_context !== undefined) {
+      updates.include_in_context = req.body.include_in_context ? 1 : 0;
+    }
+    if (typeof req.body?.role_label === 'string') {
+      updates.role_label = req.body.role_label.trim();
+    }
+
+    const updated = await ResumeModel.findOneAndUpdate(
+      { id },
+      { $set: updates },
+      { returnDocument: 'after', lean: true }
+    )
+      .select('-file_data')
+      .lean<ResumeRow>();
+
+    res.status(200).json(updated);
+    return;
+  }
+
   if (req.method !== 'DELETE') {
     res.status(405).json({ error: 'Method not allowed' });
     return;

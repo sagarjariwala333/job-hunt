@@ -77,6 +77,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           tex_content: parsed.texContent,
           file_data: null,
           is_active: 1,
+          include_in_context: 1,
           created_at: nowUtcStr(),
         });
 

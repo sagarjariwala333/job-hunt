@@ -105,6 +105,8 @@ export interface ResumeItem {
   extracted_text: string;
   tex_content: string;
   is_active: number;
+  include_in_context?: number;
+  role_label?: string;
   created_at: string;
 }
 

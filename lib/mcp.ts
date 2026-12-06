@@ -5,6 +5,7 @@ import {
   CoverLetterModel,
   EmailQueueModel,
   getActiveResume,
+  getContextResumes,
   getNextSeq,
   JobMatchModel,
   JobModel,
@@ -232,25 +233,39 @@ export function createJobHuntMcpServer(): McpServer {
 
   server.tool(
     'get_resume',
-    'Fetch the active uploaded resume text (and raw LaTeX .tex source if available) from the application database for job matching, cover letter generation, and per-job LaTeX resume tailoring.',
+    'Fetch the primary active resume AND all other uploaded resumes marked as AI context from the application database for job matching, cover letter generation, and per-job LaTeX resume tailoring.',
     {},
     async () => {
-      const resume = await getActiveResume();
-      if (!resume) {
+      const [resume, contextResumes] = await Promise.all([
+        getActiveResume(),
+        getContextResumes(),
+      ]);
+      const primary = resume || contextResumes[0];
+      if (!primary) {
         return textResponse({
           error: 'No resume uploaded yet. Please upload a resume (.tex, .pdf, .docx, or .txt) in the web application first.',
         });
       }
       return textResponse({
-        id: resume.id,
-        filename: resume.filename,
-        uploaded_at: resume.created_at,
-        has_tex: Boolean(resume.tex_content),
-        tex_content: resume.tex_content || null,
-        text: resume.extracted_text,
-        tailoring_rules: resume.tex_content
-          ? 'When tailoring via sync_tailored_resume: preserve ALL LaTeX preamble, documentclass, packages, spacing, and layout macros unchanged. Edit only text content (summary, skills, bullet wording) and keep the compiled PDF strictly <= 1 page.'
-          : null,
+        id: primary.id,
+        filename: primary.filename,
+        uploaded_at: primary.created_at,
+        has_tex: Boolean(primary.tex_content),
+        tex_content: primary.tex_content || null,
+        text: primary.extracted_text,
+        context_resumes_count: contextResumes.length,
+        context_resumes: contextResumes.map((r) => ({
+          id: r.id,
+          filename: r.filename,
+          role_label: r.role_label || '',
+          is_primary: r.is_active === 1,
+          has_tex: Boolean(r.tex_content),
+          tex_content: r.tex_content || null,
+          text: r.extracted_text,
+        })),
+        tailoring_rules: primary.tex_content
+          ? 'Use ALL context_resumes as factual background (projects, skills, achievements) when tailoring, while applying patches onto the primary (is_primary: true) .tex template (v0) via sync_tailored_resume so layout and the 1-page limit are preserved.'
+          : 'Use ALL context_resumes as factual background for matching and cover letters.',
       });
     }
   );
@@ -459,7 +474,7 @@ export function createJobHuntMcpServer(): McpServer {
 
   server.tool(
     'sync_tailored_resume',
-    'Create a new tailored LaTeX resume version (v1, v2...) for a job while preserving v0 (Original). Supports minimalistic patches ({ find, replace, reason }) or full tex_content. Hard rule: strictly <= 1 page. Soft rules (length within ±5%, same bullet count, <=30% lines changed) return advisory warnings unless allow_major_edits is true.',
+    'Create a new tailored LaTeX resume version (v1, v2...) for a job while preserving v0 (Original). Call get_resume first to use ALL uploaded resumes (context_resumes) as factual context, then apply minimalistic patches ({ find, replace, reason }) onto the Primary .tex template (v0) or provide tex_content. Hard rule: strictly <= 1 page. Soft rules (length within ±5%, same bullet count, <=30% lines changed) return advisory warnings unless allow_major_edits is true.',
     {
       job_id: z.number().int().positive(),
       patches: z

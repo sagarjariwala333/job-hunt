@@ -80,6 +80,11 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ tex_content }),
     }),
+  updateResumeMeta: (id: number, payload: { include_in_context?: boolean; role_label?: string }) =>
+    request<ResumeItem>(`/api/resumes/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   deleteResume: (id: number) => request<{ ok: boolean }>(`/api/resumes/${id}`, { method: 'DELETE' }),
 
   listEmails: () => request<QueuedEmail[]>('/api/emails'),

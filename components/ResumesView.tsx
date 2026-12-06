@@ -90,6 +90,26 @@ export const ResumesView: React.FC<ResumesViewProps> = ({ onNotify }) => {
     }
   };
 
+  const handleToggleContext = async (r: ResumeItem) => {
+    const currentlyIncluded = r.include_in_context !== 0;
+    try {
+      const updated = await api.updateResumeMeta(r.id, {
+        include_in_context: !currentlyIncluded,
+      });
+      setResumes((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      if (selected?.id === updated.id) setSelected(updated);
+      onNotify(
+        !currentlyIncluded
+          ? `"${r.filename}" added to ChatGPT AI context`
+          : `"${r.filename}" excluded from ChatGPT AI context`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to update resume context', 'error');
+    }
+  };
+
+  const contextCount = resumes.filter((r) => r.include_in_context !== 0).length;
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <div className="lg:col-span-5 space-y-4">
@@ -110,6 +130,14 @@ export const ResumesView: React.FC<ResumesViewProps> = ({ onNotify }) => {
             className="hidden"
           />
         </label>
+
+        <div className="p-3 rounded-xl border border-border bg-secondary/50 text-xs text-foreground">
+          <strong>Multi-Resume Context ({contextCount} active):</strong> Your{' '}
+          <Badge variant="success">Primary</Badge> resume is used as the <code>v0</code> LaTeX
+          template, while <strong>all</strong> resumes marked{' '}
+          <Badge variant="default">In AI Context</Badge> are shared with ChatGPT via{' '}
+          <code>get_resume</code> when tailoring.
+        </div>
 
         <div className="space-y-2.5">
           {resumes.map((r) => (
@@ -133,11 +161,25 @@ export const ResumesView: React.FC<ResumesViewProps> = ({ onNotify }) => {
                     {r.filename}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                   {Boolean(r.tex_content) && <Badge variant="secondary">LaTeX</Badge>}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleToggleContext(r);
+                    }}
+                    className={`px-2 py-0.5 rounded-full border text-[11px] font-medium cursor-pointer transition-colors ${
+                      r.include_in_context !== 0
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-white text-muted-foreground border-border hover:border-primary/40'
+                    }`}
+                  >
+                    {r.include_in_context !== 0 ? 'In AI Context' : 'Excluded'}
+                  </button>
                   {r.is_active ? (
                     <Badge variant="success">
-                      <CheckCircle2 className="w-3 h-3" /> Active
+                      <CheckCircle2 className="w-3 h-3" /> Primary
                     </Badge>
                   ) : (
                     <Button
@@ -149,7 +191,7 @@ export const ResumesView: React.FC<ResumesViewProps> = ({ onNotify }) => {
                         handleActivate(r.id);
                       }}
                     >
-                      Set Active
+                      Set Primary
                     </Button>
                   )}
                   <button

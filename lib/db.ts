@@ -79,6 +79,8 @@ export interface ResumeRow {
   tex_content: string;
   file_data?: Buffer | null;
   is_active: number;
+  include_in_context?: number;
+  role_label?: string;
   created_at: string;
 }
 
@@ -221,6 +223,8 @@ const resumeSchema = new Schema<ResumeRow>(
     tex_content: { type: String, default: '' },
     file_data: { type: Buffer, default: null },
     is_active: { type: Number, default: 1, index: true },
+    include_in_context: { type: Number, default: 1 },
+    role_label: { type: String, default: '' },
     created_at: { type: String, default: nowUtcStr },
   },
   { versionKey: false }
@@ -409,6 +413,27 @@ export async function getActiveResume(): Promise<ResumeRow | undefined> {
   }
 
   return row;
+}
+
+export async function getContextResumes(): Promise<ResumeRow[]> {
+  await connectDb();
+  const rows = await ResumeModel.find({ include_in_context: { $ne: 0 } })
+    .sort({ is_active: -1, id: -1 })
+    .select('-file_data')
+    .lean<ResumeRow[]>();
+
+  for (const row of rows) {
+    if (
+      !row.tex_content &&
+      (row.extracted_text.includes('\\documentclass') ||
+        row.extracted_text.includes('\\begin{document}'))
+    ) {
+      await ResumeModel.updateOne({ id: row.id }, { $set: { tex_content: row.extracted_text } });
+      row.tex_content = row.extracted_text;
+    }
+  }
+
+  return rows;
 }
 
 export async function getSetting(key: string, defaultValue = ''): Promise<string> {
