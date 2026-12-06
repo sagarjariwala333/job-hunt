@@ -190,6 +190,16 @@ export const EmailQueueView: React.FC<EmailQueueViewProps> = ({ onNotify, onQueu
     }
   };
 
+  const handleMarkDone = async (id: number) => {
+    try {
+      await api.updateEmail(id, { status: 'sent' });
+      onNotify(`Email #${id} marked as Done (Applied)!`);
+      await loadEmails();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to mark email as done', 'error');
+    }
+  };
+
   const handleCreateEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -327,7 +337,7 @@ export const EmailQueueView: React.FC<EmailQueueViewProps> = ({ onNotify, onQueu
                     </strong>
                     {item.job_company ? ` · ${item.job_company}` : ''}
                   </span>
-                  <div className="flex items-center gap-2 text-primary font-medium">
+                  <div className="flex items-center gap-1.5 text-primary font-medium">
                     <a
                       href={`/api/emails/${item.id}/resume`}
                       onClick={(e) => e.stopPropagation()}
@@ -336,6 +346,19 @@ export const EmailQueueView: React.FC<EmailQueueViewProps> = ({ onNotify, onQueu
                     >
                       <Download className="w-3 h-3" /> Resume
                     </a>
+                    {item.status !== 'sent' && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleMarkDone(item.id);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 cursor-pointer"
+                        title="Mark as Done / Sent"
+                      >
+                        <CheckCircle2 className="w-3 h-3" /> Done
+                      </button>
+                    )}
                     {Boolean(item.attach_cover_letter) && <span>Cover PDF</span>}
                   </div>
                 </div>
@@ -493,6 +516,17 @@ export const EmailQueueView: React.FC<EmailQueueViewProps> = ({ onNotify, onQueu
                   <ExternalLink className="w-4 h-4" />
                   Open in Gmail
                 </a>
+                {selected.status !== 'sent' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => handleMarkDone(selected.id)}
+                    className="border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    Done
+                  </Button>
+                )}
                 <Button
                   onClick={() => handleSendOne(selected.id)}
                   disabled={sendingId === selected.id}

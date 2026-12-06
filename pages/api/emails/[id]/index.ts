@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { connectDb, EmailQueueModel, nowUtcStr, type EmailQueueRow } from '@/lib/db';
+import { connectDb, EmailQueueModel, JobModel, nowUtcStr, type EmailQueueRow } from '@/lib/db';
 import { ensureEmailSchedulerRunning } from '@/lib/emailScheduler';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -46,6 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
 
+    const isMarkingDone = nextStatus === 'sent' && existing.status !== 'sent';
     const updated = await EmailQueueModel.findOneAndUpdate(
       { id },
       {
@@ -57,11 +58,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           attach_cover_letter: attach_cover_letter ? 1 : 0,
           scheduled_at: nextScheduledAt,
           status: nextStatus,
+          ...(isMarkingDone ? { error_message: '', sent_at: nowUtcStr() } : {}),
           updated_at: nowUtcStr(),
         },
       },
       { returnDocument: 'after', lean: true }
     );
+
+    if (isMarkingDone && existing.job_id) {
+      await JobModel.updateOne(
+        { id: existing.job_id },
+        { $set: { status: 'applied', updated_at: nowUtcStr() } }
+      );
+    }
 
     res.status(200).json(updated);
     return;
