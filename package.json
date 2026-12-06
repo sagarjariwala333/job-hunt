@@ -1,0 +1,43 @@
+{
+  "name": "job-hunt-mcp",
+  "version": "1.0.0",
+  "description": "Free AI-powered Job Search Next.js full-stack app with ChatGPT MCP integration, resume matching, cover letter editor, and email queue",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "db:sync": "node scripts/migrate-sqlite-to-mongo.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "dotenv": "^16.5.0",
+    "formidable": "^3.5.4",
+    "lucide-react": "^0.511.0",
+    "mammoth": "^1.9.0",
+    "mongoose": "^9.13.2",
+    "next": "^15.3.3",
+    "nodemailer": "^6.10.1",
+    "pdf-parse": "^1.1.1",
+    "pdfkit": "^0.17.1",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwind-merge": "^3.7.3",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.7",
+    "@types/formidable": "^3.4.5",
+    "@types/node": "^22.15.21",
+    "@types/nodemailer": "^6.4.17",
+    "@types/pdfkit": "^0.13.9",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.5",
+    "postcss": "^8.5.4",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3"
+  }
+}

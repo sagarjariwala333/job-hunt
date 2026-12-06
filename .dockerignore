@@ -1,0 +1,11 @@
+node_modules
+.next
+.git
+data
+uploads
+.env
+.env.*
+!.env.example
+tinytex0.exe
+TinyTeX
+npm-debug.log*
