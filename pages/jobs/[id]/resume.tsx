@@ -844,7 +844,7 @@ export default function TailoredResumePage() {
         {/* Mode 5: Cover Letter Editor */}
         {viewMode === 'cover_letter' && (
           <Card className="p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-border pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
               <div>
                 <h3 className="text-sm font-bold text-foreground">Cover Letter</h3>
                 <p className="text-xs text-muted-foreground mt-0.5">
@@ -853,6 +853,26 @@ export default function TailoredResumePage() {
                     : 'No cover letter synced yet — write one here or ask ChatGPT to sync_cover_letter.'}
                 </p>
               </div>
+              {versions.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <label className="text-xs font-medium text-muted-foreground">
+                    Resume Version:
+                  </label>
+                  <select
+                    value={activeVer}
+                    onChange={(e) => handleSwitchVersion(Number(e.target.value))}
+                    className="h-8 bg-white border border-input rounded-lg px-2.5 text-xs text-foreground"
+                  >
+                    {versions.map((v) => (
+                      <option key={v.version} value={v.version}>
+                        v{v.version} ({v.created_by === 'original' ? 'Original' : v.created_by})
+                        {v.match ? ` · ${v.match.match_percentage}%` : ''}
+                        {v.is_selected === 1 ? ' [Email Active]' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             <div>
