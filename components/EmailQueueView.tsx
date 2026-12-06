@@ -3,6 +3,8 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  Download,
+  ExternalLink,
   Mail,
   Paperclip,
   Plus,
@@ -317,7 +319,7 @@ export const EmailQueueView: React.FC<EmailQueueViewProps> = ({ onNotify, onQueu
                     Scheduled: {new Date(item.scheduled_at).toLocaleString()}
                   </p>
                 )}
-                <div className="flex items-center justify-between mt-2.5 text-[11px] text-muted-foreground">
+                <div className="flex items-center justify-between mt-2.5 text-[11px] text-muted-foreground gap-2">
                   <span>
                     Queued by{' '}
                     <strong className="text-foreground">
@@ -326,7 +328,14 @@ export const EmailQueueView: React.FC<EmailQueueViewProps> = ({ onNotify, onQueu
                     {item.job_company ? ` · ${item.job_company}` : ''}
                   </span>
                   <div className="flex items-center gap-2 text-primary font-medium">
-                    {Boolean(item.attach_resume) && <span>Resume</span>}
+                    <a
+                      href={`/api/emails/${item.id}/resume`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary text-primary hover:bg-accent border border-border"
+                      title="Download Resume"
+                    >
+                      <Download className="w-3 h-3" /> Resume
+                    </a>
                     {Boolean(item.attach_cover_letter) && <span>Cover PDF</span>}
                   </div>
                 </div>
@@ -460,10 +469,30 @@ export const EmailQueueView: React.FC<EmailQueueViewProps> = ({ onNotify, onQueu
                 )}
               </div>
 
-              <div className="flex items-center gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Button variant="secondary" onClick={handleSaveEdits}>
                   {editForm.scheduled_at ? 'Save Schedule' : 'Save Changes'}
                 </Button>
+                <a
+                  href={`/api/emails/${selected.id}/resume`}
+                  className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg border border-border bg-white text-sm font-medium text-foreground hover:bg-secondary"
+                >
+                  <Download className="w-4 h-4 text-primary" />
+                  Download Resume
+                </a>
+                <a
+                  href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+                    editForm.to_email
+                  )}&su=${encodeURIComponent(editForm.subject)}&body=${encodeURIComponent(
+                    editForm.body
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg border border-primary/40 bg-secondary text-sm font-medium text-primary hover:bg-accent"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  Open in Gmail
+                </a>
                 <Button
                   onClick={() => handleSendOne(selected.id)}
                   disabled={sendingId === selected.id}
