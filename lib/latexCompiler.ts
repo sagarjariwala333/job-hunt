@@ -30,7 +30,10 @@ function resolveLocalTexBinaries(): { pdflatex: string; tlmgr: string | null } {
       tlmgr: fsSync.existsSync(localTlmgr) ? localTlmgr : null,
     };
   }
-  return { pdflatex: 'pdflatex', tlmgr: null };
+  return {
+    pdflatex: 'pdflatex',
+    tlmgr: process.platform !== 'win32' ? 'tlmgr' : null,
+  };
 }
 
 function extractMissingFiles(logText: string): string[] {
