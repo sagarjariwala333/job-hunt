@@ -16,6 +16,7 @@ import {
   Mail,
   RefreshCw,
   Target,
+  Trash2,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { computeLineDiff } from '@/lib/resumeMetrics';
@@ -141,6 +142,19 @@ export default function TailoredResumePage() {
       await loadJob(job.id, verNum);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to select version');
+    }
+  };
+
+  const handleDeleteVersion = async (verNum: number) => {
+    if (!job || verNum === 0) return;
+    if (!confirm(`Delete tailored resume version v${verNum}?`)) return;
+    try {
+      const res = await api.deleteResumeVersion(job.id, verNum);
+      showToast(`Deleted resume version v${verNum}`);
+      await loadJob(job.id, res.nextSelectedVersion ?? 0);
+      setPdfNonce(Date.now());
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to delete version');
     }
   };
 
@@ -400,15 +414,28 @@ export default function TailoredResumePage() {
               ))}
             </div>
 
-            {currentVersionObj && currentVersionObj.is_selected !== 1 && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => handleSelectForEmail(currentVersionObj.version)}
-              >
-                Use v{currentVersionObj.version} for Email
-              </Button>
-            )}
+            <div className="flex items-center gap-2">
+              {currentVersionObj && currentVersionObj.is_selected !== 1 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleSelectForEmail(currentVersionObj.version)}
+                >
+                  Use v{currentVersionObj.version} for Email
+                </Button>
+              )}
+              {currentVersionObj && currentVersionObj.version > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleDeleteVersion(currentVersionObj.version)}
+                  className="border-red-200 text-red-700 hover:bg-red-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete v{currentVersionObj.version}
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </header>

@@ -66,6 +66,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ action: 'select', version }),
     }),
+  deleteResumeVersion: (jobId: number, version: number) =>
+    request<{ ok: boolean; nextSelectedVersion: number | null }>(
+      `/api/jobs/${jobId}/resume?version=${version}`,
+      { method: 'DELETE' }
+    ),
 
   listResumes: () => request<ResumeItem[]>('/api/resumes'),
   uploadResume: (file: File) => {

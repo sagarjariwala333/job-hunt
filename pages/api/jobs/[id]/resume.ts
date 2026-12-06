@@ -8,6 +8,7 @@ import {
   type JobRow,
 } from '@/lib/db';
 import {
+  deleteResumeVersion,
   ensureBaselineVersion,
   listResumeVersions,
   saveNewResumeVersion,
@@ -150,6 +151,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return;
     }
     res.status(400).json({ error: 'Invalid action' });
+    return;
+  }
+
+  if (req.method === 'DELETE') {
+    const ver = Number(req.query.version ?? req.body?.version);
+    if (!Number.isFinite(ver)) {
+      res.status(400).json({ error: 'Valid version query param is required' });
+      return;
+    }
+    try {
+      const result = await deleteResumeVersion(jobId, ver);
+      res.status(200).json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to delete version' });
+    }
     return;
   }
 

@@ -4,6 +4,7 @@ import {
   getNextSeq,
   JobResumeModel,
   JobResumeVersionModel,
+  JobVersionMatchModel,
   nowUtcStr,
   type JobResumeVersionRow,
 } from './db';
@@ -14,7 +15,7 @@ import {
   type DeltaAnalysis,
   type LatexPatch,
 } from './resumeMetrics';
-import { uploadStoredFile } from './storage';
+import { deleteStoredFile, uploadStoredFile } from './storage';
 
 async function syncSelectedToJobResumes(row: JobResumeVersionRow): Promise<void> {
   await connectDb();
@@ -260,4 +261,53 @@ export async function saveNewResumeVersion(params: {
     versionRow: created,
     delta,
   };
+}
+
+export async function deleteResumeVersion(
+  jobId: number,
+  version: number
+): Promise<{ ok: boolean; nextSelectedVersion: number | null }> {
+  if (version === 0) {
+    throw new Error('Cannot delete v0 (Original) baseline.');
+  }
+
+  await connectDb();
+  const target = await JobResumeVersionModel.findOne({
+    job_id: jobId,
+    version,
+  }).lean<JobResumeVersionRow>();
+  if (!target) {
+    throw new Error(`Version v${version} not found for Job #${jobId}`);
+  }
+
+  if (target.pdf_path) {
+    await deleteStoredFile(target.pdf_path).catch(() => {});
+  }
+
+  await Promise.all([
+    JobResumeVersionModel.deleteOne({ id: target.id }),
+    JobVersionMatchModel.deleteOne({ job_id: jobId, version }),
+  ]);
+
+  const remaining = await JobResumeVersionModel.find({ job_id: jobId })
+    .sort({ version: -1 })
+    .lean<JobResumeVersionRow[]>();
+
+  let nextSelectedVersion: number | null = null;
+  if (target.is_selected === 1) {
+    const fallback = remaining[0];
+    if (fallback) {
+      await JobResumeVersionModel.updateOne({ id: fallback.id }, { $set: { is_selected: 1 } });
+      fallback.is_selected = 1;
+      await syncSelectedToJobResumes(fallback);
+      nextSelectedVersion = fallback.version;
+    } else {
+      await JobResumeModel.deleteOne({ job_id: jobId });
+    }
+  } else {
+    const currentSelected = remaining.find((v) => v.is_selected === 1) || remaining[0];
+    nextSelectedVersion = currentSelected ? currentSelected.version : null;
+  }
+
+  return { ok: true, nextSelectedVersion };
 }
