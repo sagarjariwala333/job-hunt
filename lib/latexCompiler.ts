@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -30,10 +30,7 @@ function resolveLocalTexBinaries(): { pdflatex: string; tlmgr: string | null } {
       tlmgr: fsSync.existsSync(localTlmgr) ? localTlmgr : null,
     };
   }
-  return {
-    pdflatex: 'pdflatex',
-    tlmgr: process.platform !== 'win32' ? 'tlmgr' : null,
-  };
+  return { pdflatex: 'pdflatex', tlmgr: null };
 }
 
 function extractMissingFiles(logText: string): string[] {
@@ -101,6 +98,45 @@ async function installMissingPackages(tlmgrPath: string, files: string[]): Promi
   return installedAny;
 }
 
+/**
+ * Spawns pdflatex with stdin closed ('ignore') so it can NEVER hang waiting for user input.
+ */
+function runPdflatexDetachedStdin(
+  pdflatexBin: string,
+  args: string[],
+  timeoutMs = 25000
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(pdflatexBin, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+
+    let stderr = '';
+    child.stderr?.on('data', (d: Buffer) => {
+      stderr += d.toString();
+    });
+
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`pdflatex timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0) {
+        resolve();
+      } else {
+        reject(new Error(stderr || `pdflatex exited with code ${code}`));
+      }
+    });
+  });
+}
+
 async function compileWithLocalPdflatex(texContent: string): Promise<Buffer> {
   const { pdflatex, tlmgr } = resolveLocalTexBinaries();
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jobhunt-tex-'));
@@ -112,10 +148,10 @@ async function compileWithLocalPdflatex(texContent: string): Promise<Buffer> {
     await fs.writeFile(texFile, texContent, 'utf8');
 
     const runPdflatex = () =>
-      execFileAsync(
+      runPdflatexDetachedStdin(
         pdflatex,
         ['-interaction=nonstopmode', '-output-directory', tmpDir, texFile],
-        { timeout: 45000 }
+        25000
       );
 
     for (let attempt = 0; attempt < 12; attempt++) {
@@ -129,7 +165,6 @@ async function compileWithLocalPdflatex(texContent: string): Promise<Buffer> {
           const installed = await installMissingPackages(tlmgr, missing);
           if (installed) continue;
         }
-        // Overleaf templates sometimes emit non-fatal LaTeX warnings/errors while still producing a valid PDF
         const hasPdf = await fs
           .access(pdfFile)
           .then(() => true)
@@ -154,17 +189,52 @@ async function compileWithLocalPdflatex(texContent: string): Promise<Buffer> {
   }
 }
 
+async function compileWithTexliveNet(texContent: string): Promise<Buffer> {
+  const fd = new FormData();
+  fd.append('filecontents[]', texContent);
+  fd.append('filename[]', 'document.tex');
+  fd.append('engine', 'pdflatex');
+  fd.append('return', 'pdf');
+
+  const res = await fetch('https://texlive.net/cgi-bin/latexcgi', {
+    method: 'POST',
+    body: fd,
+    signal: AbortSignal.timeout(25000),
+  });
+
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (!res.ok || buf.subarray(0, 5).toString() !== '%PDF-') {
+    const snippet = buf.toString('utf8').slice(0, 300);
+    throw new Error(`texlive.net compile failed (${res.status}): ${snippet}`);
+  }
+  return buf;
+}
+
 export async function compileLatexBuffer(
   texContent: string
 ): Promise<{ pdfBuffer: Buffer; pageCount: number }> {
-  const pdfBuffer = await compileWithLocalPdflatex(texContent);
+  let pdfBuffer: Buffer;
+  try {
+    pdfBuffer = await compileWithLocalPdflatex(texContent);
+  } catch (localErr) {
+    if (process.platform === 'win32') {
+      throw localErr;
+    }
+    // Cloud/Linux fallback if container pdflatex lacks a package or times out
+    try {
+      pdfBuffer = await compileWithTexliveNet(texContent);
+    } catch {
+      throw localErr;
+    }
+  }
+
   const parsed = await pdfParse(pdfBuffer);
   const pageCount = parsed.numpages || 1;
   return { pdfBuffer, pageCount };
 }
 
 /**
- * Compiles LaTeX source to PDF using local TinyTeX pdflatex (zero external quota),
+ * Compiles LaTeX source to PDF using local pdflatex (with Linux cloud fallback),
  * and enforces a strict 1-page maximum.
  */
 export async function compileLatexToOnePagePdf(
